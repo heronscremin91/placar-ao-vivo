@@ -1,4 +1,4 @@
-"""Placar ao vivo - Brasileirão (Inter, Botafogo).
+"""Placar ao vivo - Brasileirão (Inter, Santos).
 
 Serve a página na rede de casa. Abra no celular: http://<IP-do-PC>:8090
 A própria página busca os placares na API pública da ESPN, então ela
