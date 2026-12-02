@@ -49,6 +49,28 @@
             color:#04110a; font-size:48px; font-weight:900; letter-spacing:4px; }
   .card.flash .banner { display:flex; animation:pop 6s forwards; }
   @keyframes pop { 0%{transform:scale(.6);opacity:0} 8%{transform:scale(1);opacity:1} 85%{opacity:1} 100%{opacity:0} }
+  .gols.pre { color:#c9d2e3; }
+  .relogio { margin-top:12px; }
+  .rel-linha { display:flex; justify-content:space-between; align-items:baseline; font-size:12px; color:var(--sub); margin-bottom:6px; }
+  .rel-linha .fase { font-weight:700; letter-spacing:1px; }
+  .rel-linha .tempo { font-size:20px; font-weight:800; color:var(--txt); font-variant-numeric:tabular-nums; }
+  .acr { color:#fb923c; margin-left:6px; font-size:18px; }
+  .barra { position:relative; height:6px; background:#24304a; border-radius:3px; overflow:visible; }
+  .barra .cheio { position:absolute; left:0; top:0; bottom:0; background:#0d80bf; border-radius:3px; transition:width 1s linear; }
+  .barra .meio { position:absolute; left:50%; top:-3px; bottom:-3px; width:2px; background:var(--sub); }
+  .barra-acr { position:absolute; top:-2px; height:10px; width:10px; margin-left:-5px; border-radius:50%; background:#fb923c;
+               box-shadow:0 0 0 3px rgba(251,146,60,.35); animation:pulse 1.2s infinite; }
+  .acr-txt { margin-top:6px; font-size:12px; color:#fb923c; font-weight:600; text-align:right; }
+  .aviso-grande { position:fixed; inset:0; z-index:10; display:none; align-items:center; justify-content:center; padding:16px;
+                  background:rgba(5,8,15,.88); backdrop-filter:blur(4px); }
+  .aviso-grande.aberto { display:flex; animation:aparece .35s ease-out; }
+  @keyframes aparece { from { opacity:0; transform:scale(.92); } }
+  .aviso-caixa { background:#0f1a2c; border:2px solid #0d80bf; border-radius:20px; padding:28px 22px; text-align:center; max-width:400px; width:100%; }
+  .aviso-icone { font-size:56px; line-height:1; }
+  .aviso-sub { margin-top:12px; color:#7cc4ee; font-size:14px; font-weight:700; text-transform:uppercase; letter-spacing:1px; }
+  .aviso-caixa h2 { font-size:30px; line-height:1.15; margin:10px 0 12px; }
+  .aviso-caixa p { font-size:18px; line-height:1.45; color:#d6deeb; }
+  .aviso-caixa button { margin-top:22px; width:100%; padding:14px; font-size:17px; font-weight:700; background:#0d80bf; color:#fff; border-radius:14px; }
   .vazio { text-align:center; color:var(--sub); padding:40px 0; }
 </style>
 </head>
@@ -68,6 +90,16 @@
   <button id="agora">🔄 Agora</button>
 </div>
 <main id="jogos"><div class="vazio">Buscando jogos…</div></main>
+
+<div class="aviso-grande" id="avisoGrande" role="dialog" aria-modal="true" aria-labelledby="avisoTitulo">
+  <div class="aviso-caixa">
+    <div class="aviso-icone">⚠️</div>
+    <div class="aviso-sub" id="avisoTitulo">Antes de começar</div>
+    <h2>Use este app sozinho.</h2>
+    <p>Não tire a emoção do gol de quem não quer receber a notícia antes da hora.</p>
+    <button id="avisoOk">Entendi 🤫</button>
+  </div>
+</div>
 
 <script>
 const NOSSOS = ["internacional","botafogo"];
@@ -129,17 +161,67 @@ function render(dados) {
       <div class="topo">${topo(j)}<span>${esc(j.estadio)}</span></div>
       <div class="placar">
         ${timeHTML(j.casa)}
-        <div class="gols">${j.estado === "pre" ? '<span class="x">×</span>' : `${j.casa.gols}<span class="x">×</span>${j.fora.gols}`}</div>
+        <div class="gols ${j.estado === "pre" ? "pre" : ""}">${j.casa.gols}<span class="x">×</span>${j.fora.gols}</div>
         ${timeHTML(j.fora)}
       </div>
+      ${j.estado === "in" ? `<div class="relogio" data-id="${j.id}"></div>` : ""}
       ${j.lances.length ? `<div class="lances">${j.lances.map(l => `<div class="${l.lado}">${l.gol ? "⚽" : "🟥"} ${esc(l.min)} ${esc(l.jogador)}${l.penalti ? " (pên.)" : ""}${l.contra ? " (contra)" : ""}</div>`).join("")}</div>` : ""}
       <div class="banner">GOOOL!</div>
     </section>`).join("");
+  jogosAtuais = dados.jogos; tickRelogios();
   if (golou.length) {
     golou.forEach(id => document.getElementById("j" + id)?.classList.add("flash"));
     apito(); navigator.vibrate?.([400, 150, 400, 150, 800]);
   }
 }
+
+// ---- Relógio do jogo: corre a cada segundo e mostra o acréscimo ----
+let jogosAtuais = [];
+const mmss = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+function infoRelogio(j) {
+  if (/HALFTIME/.test(j.tipo)) return { fase: "INTERVALO", tempo: "45:00", pct: 50, acr: 0 };
+  const m = /(\d+)'\s*\+\s*(\d+)/.exec(j.relogio);          // ex.: 45'+2'
+  const fimPeriodo = j.periodo >= 2 ? 5400 : 2700;
+  const fase = j.periodo >= 2 ? "2º TEMPO" : "1º TEMPO";
+  if (m) return { fase, tempo: `${m[1]}:00`, pct: fimPeriodo / 54, acr: +m[2] };
+  const corrido = Math.min(fimPeriodo, j.segundos + (Date.now() - j.buscadoEm) / 1000);
+  return { fase, tempo: mmss(corrido), pct: corrido / 54, acr: 0 };
+}
+function tickRelogios() {
+  document.querySelectorAll(".relogio").forEach(el => {
+    const j = jogosAtuais.find(x => x.id === el.dataset.id);
+    if (!j) return;
+    const r = infoRelogio(j);
+    el.innerHTML = `
+      <div class="rel-linha"><span class="fase">${r.fase}</span>
+        <span class="tempo">${r.tempo}${r.acr ? `<span class="acr">+${r.acr}'</span>` : ""}</span></div>
+      <div class="barra"><div class="cheio" style="width:${r.pct}%"></div><div class="meio"></div>
+        ${r.acr ? `<div class="barra-acr" style="left:${r.pct}%"></div>` : ""}</div>
+      ${r.acr ? `<div class="acr-txt">⏱ ${r.acr} min de acréscimo</div>` : ""}`;
+  });
+}
+setInterval(tickRelogios, 1000);
+
+// ---- Aviso grande: ao abrir o app e 2 minutos antes de cada jogo ----
+const avisoGrande = document.getElementById("avisoGrande");
+const avisados = new Set();
+function mostrarAviso(titulo) {
+  document.getElementById("avisoTitulo").textContent = titulo;
+  avisoGrande.classList.add("aberto");
+  if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(300);
+}
+document.getElementById("avisoOk").onclick = () => avisoGrande.classList.remove("aberto");
+mostrarAviso("Antes de começar");
+setInterval(() => {
+  const agora = Date.now();
+  jogosAtuais.filter(j => j.estado === "pre").forEach(j => {
+    const falta = new Date(j.inicio) - agora;
+    if (falta <= 120000 && falta > -300000 && !avisados.has(j.id)) {
+      avisados.add(j.id);
+      mostrarAviso(`${j.casa.nome} × ${j.fora.nome} começa em 2 minutos`);
+    }
+  });
+}, 1000);
 
 // ---- Fonte de dados: API pública da ESPN (direto do navegador, sem servidor) ----
 const BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/scoreboard";
@@ -164,6 +246,7 @@ function resumir(ev) {
     penalti: !!d.penaltyKick, contra: !!d.ownGoal
   }));
   return { id: ev.id, inicio: ev.date, estado: st.type.state, relogio: st.displayClock || "",
+           periodo: st.period || 0, tipo: st.type.name || "", segundos: +st.clock || 0, buscadoEm: Date.now(),
            detalhe: st.type.shortDetail || "", estadio: comp.venue?.fullName || "",
            casa: t.home, fora: t.away, lances };
 }
